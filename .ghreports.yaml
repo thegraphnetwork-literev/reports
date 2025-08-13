@@ -1,0 +1,11 @@
+name: literev
+title: "LiteRev Report"
+env-file: .env
+repos:
+  - thegraphnetwork-literev/LiteRev
+  - thegraphnetwork-literev/literev-legal
+authors:
+  - esloch: Sandro Loch
+  - evervino: Ever Vino
+  - xmnlab: Ivan Ogasawara
+output-dir: "./tmp"
