@@ -1,0 +1,55 @@
+name: Monthly ghreports
+
+on:
+  schedule:
+    - cron: "0 1 1 * *"  # 01:00 UTC on the 1st day of every month
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  monthly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ghreports
+          sudo apt-get update -y
+          sudo apt-get install -y gettext-base
+
+      - name: Create .env file
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          envsubst < .env.tpl > .env
+
+      - name: Run ghreports (monthly auto-range)
+        run: |
+          ghreports --config-file .ghreports.yaml
+
+      - name: Move report to monthly/
+        run: |
+          mkdir -p monthly
+          latest_file=$(ls -1t ./tmp/report-*.md | head -n 1)
+          cp "$latest_file" "monthly/"
+
+      - name: Commit and push
+        env:
+          GIT_AUTHOR_NAME: github-actions
+          GIT_AUTHOR_EMAIL: github-actions@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions
+          GIT_COMMITTER_EMAIL: github-actions@users.noreply.github.com
+        run: |
+          git add monthly/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(reports): add monthly report"
+            git push
+          fi

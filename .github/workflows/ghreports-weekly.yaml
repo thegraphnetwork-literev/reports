@@ -1,0 +1,74 @@
+name: Weekly ghreports
+
+on:
+  schedule:
+    - cron: "0 1 * * 1"  # 01:00 UTC every Monday
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+jobs:
+  weekly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install ghreports
+          sudo apt-get update -y
+          sudo apt-get install -y gettext-base
+
+      - name: Calculate last week range (Mon..Sun, UTC)
+        id: dates
+        shell: bash
+        run: |
+          START_DATE=$(date -u -d 'last monday' +%Y-%m-%d)
+          END_DATE=$(date -u -d 'last sunday' +%Y-%m-%d)
+          echo "start_date=$START_DATE" >> "$GITHUB_OUTPUT"
+          echo "end_date=$END_DATE" >> "$GITHUB_OUTPUT"
+          echo "start_compact=${START_DATE//-/}" >> "$GITHUB_OUTPUT"
+          echo "end_compact=${END_DATE//-/}" >> "$GITHUB_OUTPUT"
+
+      - name: Create .env file
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          envsubst < .env.tpl > .env
+
+      - name: Run ghreports (weekly range)
+        run: |
+          ghreports \
+            --start-date "${{ steps.dates.outputs.start_date }}" \
+            --end-date "${{ steps.dates.outputs.end_date }}" \
+            --config-file .ghreports.yaml
+
+      - name: Move report to weekly/
+        run: |
+          mkdir -p weekly
+          fname="report-literev-${{ steps.dates.outputs.start_compact }}-${{ steps.dates.outputs.end_compact }}.md"
+          src="./tmp/$fname"
+          if [ ! -f "$src" ]; then
+            # Fallback if name ever changes; pick the newest report file
+            src=$(ls -1t ./tmp/report-*.md | head -n 1)
+          fi
+          cp "$src" "weekly/"
+
+      - name: Commit and push
+        env:
+          GIT_AUTHOR_NAME: github-actions
+          GIT_AUTHOR_EMAIL: github-actions@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions
+          GIT_COMMITTER_EMAIL: github-actions@users.noreply.github.com
+        run: |
+          git add weekly/
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(reports): add weekly report ${{ steps.dates.outputs.start_compact }}..${{ steps.dates.outputs.end_compact }}"
+            git push
+          fi
